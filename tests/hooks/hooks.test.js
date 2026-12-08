@@ -3830,7 +3830,10 @@ async function runTests() {
           {
             HOME: homeDir,
             USERPROFILE: homeDir,
-            CLAUDE_PROJECT_DIR: projectDir
+            CLAUDE_PROJECT_DIR: projectDir,
+            // observe.sh skips non-cli entrypoints; don't inherit the host's
+            // (e.g. when the suite itself runs inside Claude Code).
+            CLAUDE_CODE_ENTRYPOINT: 'cli'
           },
           projectDir
         );
