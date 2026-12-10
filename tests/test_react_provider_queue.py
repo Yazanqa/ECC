@@ -10,6 +10,7 @@ import pytest
 
 from llm.core.types import LLMInput, LLMOutput, Message, Role
 from llm.tools import ReActAgent, ToolExecutor
+from llm.tools import executor as executor_module
 
 pytestmark = pytest.mark.unit
 _Result = TypeVar("_Result")
@@ -173,17 +174,31 @@ def test_cancellation_after_a_permit_is_granted_releases_it() -> None:
                 calls.append(label)
                 return LLMOutput(content=label)
 
-        agent = ReActAgent(Provider(), ToolExecutor())
+        provider = Provider()
+        agent = ReActAgent(provider, ToolExecutor())
+        # Hold the provider's only permit so the run genuinely waits for it.
+        # Waiting on scheduling order instead is not portable: Python 3.13
+        # resumes a run whose permit is already free before the test resumes.
+        with executor_module._provider_gates_lock:
+            gate = executor_module._provider_gates.get(id(provider))
+            if gate is None:
+                gate = executor_module._ProviderGate(provider)
+                executor_module._provider_gates[id(provider)] = gate
+        blocker = gate.enqueue()
         started = asyncio.Event()
         first = asyncio.create_task(_run_started(agent, "cancelled", started))
         try:
-            # Resume at the first suspension: the free permit has been granted,
-            # but wrap_future has not yet resumed the run to submit a worker.
             await started.wait()
-            assert pool.started == []
+            await asyncio.sleep(0)
+            assert len(gate.pending) == 2
+            # Grant the permit and cancel before the run can resume to submit a
+            # worker: nothing awaits between these two calls.
+            gate.release(blocker)
             first.cancel()
+            assert pool.started == []
             with pytest.raises(asyncio.CancelledError):
                 await first
+            assert pool.started == []
             assert (
                 await asyncio.wait_for(agent.run(_input("next")), timeout=5)
             ).content == "next"

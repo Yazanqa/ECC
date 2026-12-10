@@ -359,6 +359,13 @@ git add "$GROK_MARKETPLACE_JSON"
 git commit -m "chore: pin Grok marketplace to release source"
 node scripts/ci/validate-grok-pin.js --release
 git tag -s "v$VERSION" -m "Release v$VERSION"
+# Some git versions (e.g. 2.43) print an error but still create an unsigned
+# tag and exit 0 when the SSH signing key cannot be loaded. Never push that.
+if ! git cat-file tag "v$VERSION" | grep -qE -- '^-----BEGIN (SSH|PGP) SIGNATURE-----$'; then
+  git tag -d "v$VERSION" >/dev/null
+  echo "Error: tag v$VERSION was created without a signature; check the signing key." >&2
+  exit 1
+fi
 git push origin main "v$VERSION"
 
 echo "Released v$VERSION"
