@@ -17,6 +17,22 @@ Agent output quality is constrained by:
 3. Recovery quality
 4. Context budget quality
 
+## Revision Workflow
+
+1. Record the target task, the harness platform, and the observed failure mode.
+2. Inventory the current system prompt, tool schemas, output parsers, retry policy,
+   context limits, and completion validator.
+3. Change one harness dimension at a time. Prefer a smaller action space and
+   deterministic schemas over broader catch-all tools.
+4. Build a fixture or representative task set before changing behavior.
+5. Run the narrowest reproducible check, then the relevant skill or harness tests.
+6. Compare completion rate, retries, pass@1, pass@3, and cost per success against
+   the baseline.
+7. Preserve the smallest prompt and tool contract that satisfies the target.
+
+When evidence is insufficient to compare a revision, mark the result unknown.
+Do not report a harness as improved solely because its implementation changed.
+
 ## Action Space Design
 
 1. Use stable, explicit tool names.
@@ -45,12 +61,25 @@ For every error path, include:
 - safe retry instruction
 - explicit stop condition
 
+The recovery policy should distinguish:
+- retryable transient failures
+- invalid input or state that requires repair
+- permission or policy failures that must stop
+- missing evidence that cannot prove completion
+
+Retry budgets must be bounded and visible. A retry that repeats the same action
+without new evidence is a retry-loop, not recovery.
+
 ## Context Budgeting
 
 1. Keep system prompt minimal and invariant.
 2. Move large guidance into skills loaded on demand.
 3. Prefer references to files over inlining long documents.
 4. Compact at phase boundaries, not arbitrary token thresholds.
+5. Separate queue state, session state, action results, and final validation.
+
+Do not spend context on tool catalogs or repository instructions that the worker
+cannot access or that are unrelated to the active task.
 
 ## Architecture Pattern Guidance
 
@@ -68,9 +97,16 @@ Track:
 
 ## Verify The Work Product
 
-Define a narrow completion check before the worker starts. Keep queue selection,
-session hosting, action selection, and result validation separate so different
-tools and models can share the same contract.
+Define a narrow completion check before the worker starts. The check must verify
+the artifact or state change itself, not merely confirm that the worker exited.
+Keep queue selection, session hosting, action selection, and result validation
+separate so different tools and models can share the same contract.
+
+A completed revision should record:
+- baseline and revised task results
+- observed failure or improvement
+- failed and successful validation evidence
+- remaining unsupported or untested behavior
 
 ECC's opt-in [verified work-item flow](https://github.com/affaan-m/ECC/blob/main/docs/architecture/verified-work-item-outcomes.md)
 registers a deterministic artifact check and records failed and successful
